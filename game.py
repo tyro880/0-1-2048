@@ -9,7 +9,7 @@
 import traceback
 
 # 导入第三方库
-from colorama import init, Fore
+from colorama import init, Fore, Style
 
 # 初始化colorama，使其在Windows终端也能正常工作
 init(autoreset=True)
