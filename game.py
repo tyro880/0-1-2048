@@ -95,9 +95,6 @@ class GameState:
         
         # 游戏是否已结束
         self.is_game_over: bool = False
-        
-        # 加载最高分
-        self.load_high_score()
 
 
 class ScoreManager:
