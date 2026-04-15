@@ -10,6 +10,7 @@ import random
 import os
 import sys
 import json
+import math
 import msvcrt
 from typing import List, Optional, Tuple
 
@@ -39,7 +40,11 @@ class GameConfig:
     # 游戏状态存储文件路径
     GAME_STATE_FILE = "game_state.json"
     
-    # 颜色配置
+    # 每个格子的固定宽度（7个字符）
+    TILE_WIDTH = 7
+    
+    # 颜色配置 - 16及以上使用渐变色方案
+    # 渐变方向：红色系 -> 紫色系 -> 青色系 -> 蓝色系 -> 绿色系 -> 黄色系
     COLORS = {
         0: Back.BLACK,
         2: Back.LIGHTBLACK_EX,
@@ -53,6 +58,8 @@ class GameConfig:
         512: Back.LIGHTBLUE_EX,
         1024: Back.BLUE,
         2048: Back.GREEN,
+        4096: Back.LIGHTGREEN_EX,
+        8192: Back.YELLOW,
     }
     
     # 文字颜色配置
@@ -69,6 +76,8 @@ class GameConfig:
         512: Fore.WHITE,
         1024: Fore.WHITE,
         2048: Fore.WHITE,
+        4096: Fore.BLACK,
+        8192: Fore.BLACK,
     }
 
 
@@ -621,18 +630,19 @@ class UIRenderer:
     @staticmethod
     def clear_screen() -> None:
         """
-        清除终端屏幕
+        清除终端屏幕 - 使用ANSI转义序列实现更平滑的清屏效果
         """
-        # 根据操作系统选择清除屏幕的命令
-        if os.name == 'nt':  # Windows系统
-            os.system('cls')
-        else:  # Unix/Linux/Mac系统
-            os.system('clear')
+        # 使用ANSI转义序列清屏并移动光标到左上角
+        # 这比os.system('cls')更平滑，减少闪烁
+        print('\033[H\033[J', end='')
+        # 刷新输出，确保立即显示
+        sys.stdout.flush()
     
     @staticmethod
     def get_tile_color(value: int) -> Tuple[str, str]:
         """
         获取方块的背景色和文字颜色
+        对于超过8192的数字，使用循环渐变色方案
         
         Args:
             value: 方块的值
@@ -640,53 +650,76 @@ class UIRenderer:
         Returns:
             Tuple[str, str]: (背景色, 文字颜色)
         """
-        # 获取背景色
-        bg_color = GameConfig.COLORS.get(value, Back.WHITE)
+        # 预定义的颜色序列，用于超过8192的数字
+        # 实现循环渐变效果
+        color_sequence = [
+            (Back.RED, Fore.WHITE),
+            (Back.LIGHTMAGENTA_EX, Fore.WHITE),
+            (Back.MAGENTA, Fore.WHITE),
+            (Back.LIGHTCYAN_EX, Fore.WHITE),
+            (Back.CYAN, Fore.WHITE),
+            (Back.LIGHTBLUE_EX, Fore.WHITE),
+            (Back.BLUE, Fore.WHITE),
+            (Back.GREEN, Fore.WHITE),
+            (Back.LIGHTGREEN_EX, Fore.BLACK),
+            (Back.YELLOW, Fore.BLACK),
+        ]
         
-        # 获取文字颜色
-        text_color = GameConfig.TEXT_COLORS.get(value, Fore.BLACK)
+        # 检查是否在预定义颜色中
+        if value in GameConfig.COLORS:
+            bg_color = GameConfig.COLORS[value]
+            text_color = GameConfig.TEXT_COLORS[value]
+        else:
+            # 对于超过8192的数字，使用循环渐变色
+            # 计算应该使用哪个颜色（基于2的幂次）
+            power = int(math.log2(value)) if value > 0 else 0
+            color_index = (power - 1) % len(color_sequence)
+            bg_color, text_color = color_sequence[color_index]
         
         return bg_color, text_color
     
     @staticmethod
     def format_tile(value: int) -> str:
         """
-        格式化方块显示
+        格式化方块显示 - 固定7字符宽度，数字居中
         
         Args:
             value: 方块的值
             
         Returns:
-            str: 格式化后的方块字符串
+            str: 格式化后的方块字符串（7个字符，居中对齐）
         """
-        # 如果值为0（空），显示空格
+        # 如果值为0（空），显示7个空格
         if value == 0:
-            return "    "
+            return " " * GameConfig.TILE_WIDTH
         
-        # 根据数字长度格式化，确保对齐
-        if value < 10:
-            return f"  {value} "
-        elif value < 100:
-            return f" {value} "
-        elif value < 1000:
-            return f" {value}"
-        else:
-            return f"{value}"
+        # 将数字转换为字符串
+        value_str = str(value)
+        
+        # 使用字符串格式化确保居中对齐，固定7字符宽度
+        # ^ 表示居中，7表示总宽度
+        formatted = f"{value_str:^{GameConfig.TILE_WIDTH}}"
+        
+        return formatted
     
     @staticmethod
     def render_grid(grid: List[List[int]]) -> None:
         """
-        渲染游戏网格
+        渲染游戏网格 - 严格的4x4网格对齐，每个格子7字符宽度
         
         Args:
             grid: 当前游戏网格
         """
+        # 计算边框线：每个格子7字符 + 两边的|，共4个格子
+        # 格式：+-------+-------+-------+-------+
+        border_line = "+" + ("-" * GameConfig.TILE_WIDTH + "+") * GameConfig.GRID_SIZE
+        
         # 打印网格顶部边框
-        print("+------+------+------+------+")
+        print(border_line)
         
         # 遍历每一行
         for i in range(GameConfig.GRID_SIZE):
-            # 打印行的上边框
+            # 打印行的内容
             print("|", end="")
             
             # 遍历每一列
@@ -696,17 +729,18 @@ class UIRenderer:
                 # 获取颜色
                 bg_color, text_color = UIRenderer.get_tile_color(value)
                 
-                # 格式化方块
+                # 格式化方块（固定7字符，居中）
                 formatted = UIRenderer.format_tile(value)
                 
                 # 打印带颜色的方块
+                # 注意：颜色代码不影响实际显示宽度，因为它们是ANSI转义序列
                 print(f"{bg_color}{text_color}{formatted}{Style.RESET_ALL}|", end="")
             
             # 换行
             print()
             
             # 打印行的下边框
-            print("+------+------+------+------+")
+            print(border_line)
     
     @staticmethod
     def render_score(score: int, high_score: int) -> None:
